@@ -16,7 +16,6 @@ import requests
 import streamlit as st
 from streamlit.delta_generator import DeltaGenerator
 
-
 try:  # lit le fichier .env (DEEPINFRA_API_KEY=...) s'il existe
     from dotenv import load_dotenv
     load_dotenv()
@@ -189,7 +188,115 @@ if df is None or df.empty:
     st.stop()
 
 df = df.dropna(how="all").dropna(axis=1, how="all")
+
+# ----------------------------------------------------------------------------
+# Qualité des données : valeurs manquantes et doublons (traitement optionnel)
+# ----------------------------------------------------------------------------
+dates_brutes, _, _ = detecter_colonnes(df)  # les colonnes de dates ne sont jamais remplies automatiquement
+lignes_avant = len(df)
+
+with st.expander("🧹 Qualité des données : valeurs manquantes et doublons", expanded=True):
+    # -- Doublons : on peut choisir les colonnes qui définissent un doublon
+    cols_doublon = st.multiselect(
+        "Colonnes utilisées pour repérer les doublons (vide = toutes les colonnes)",
+        list(df.columns), key="q_cols_doublon",
+        help="Exemple : si une colonne « ID » ou « N° facture » identifie une ligne, choisissez-la.")
+    sous_ensemble = cols_doublon or None
+    nb_doublons = int(df.duplicated(subset=sous_ensemble).sum())
+
+    manq = df.isna().sum()
+    manq = manq[manq > 0].sort_values(ascending=False)
+    nb_lignes_manq = int(df.isna().any(axis=1).sum())
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Lignes", fmt(lignes_avant))
+    m2.metric("Lignes avec valeur manquante", fmt(nb_lignes_manq))
+    m3.metric("Doublons", fmt(nb_doublons))
+
+    if len(manq):
+        st.dataframe(pd.DataFrame({"Valeurs manquantes": manq,
+                                   "Part (%)": (manq / lignes_avant * 100).round(1)}))
+
+    if nb_doublons == 0 and len(manq) == 0:
+        st.success("Aucune valeur manquante et aucun doublon : rien à traiter.")
+    else:
+        st.markdown("**Que faire ?**")
+        c_dbl, c_man = st.columns(2)
+
+        # -- Choix pour les doublons
+        with c_dbl:
+            if nb_doublons:
+                action_doublons = st.radio(
+                    f"Doublons ({fmt(nb_doublons)})",
+                    ["Conserver", "Supprimer les doublons (garder la première ligne)"],
+                    key="q_doublons")
+            else:
+                action_doublons = "Conserver"
+                st.caption("Pas de doublons.")
+
+        # -- Choix pour les valeurs manquantes
+        with c_man:
+            if len(manq):
+                action_manq = st.radio(
+                    f"Valeurs manquantes ({fmt(int(manq.sum()))})",
+                    ["Conserver tel quel", "Supprimer les lignes concernées", "Remplacer les valeurs manquantes"],
+                    key="q_manquants")
+                cols_manq = list(manq.index)
+                if action_manq == "Supprimer les lignes concernées":
+                    cols_manq = st.multiselect(
+                        "Supprimer les lignes où il manque une valeur dans :",
+                        list(manq.index), default=list(manq.index), key="q_cols_manq")
+                elif action_manq == "Remplacer les valeurs manquantes":
+                    cols_manq = st.multiselect(
+                        "Colonnes à remplir :", list(manq.index), default=list(manq.index),
+                        key="q_cols_remplir")
+                    methode_num = st.selectbox("Colonnes numériques", ["Moyenne", "Médiane", "Zéro"],
+                                               key="q_methode_num")
+                    methode_txt = st.selectbox("Colonnes texte", ["Non renseigné", "Valeur la plus fréquente"],
+                                               key="q_methode_txt")
+                    if any(c in dates_brutes for c in cols_manq):
+                        st.caption("Les colonnes de dates ne sont pas remplies (une date inventée fausserait "
+                                   "les analyses) : choisissez plutôt de supprimer ces lignes.")
+            else:
+                action_manq, cols_manq = "Conserver tel quel", []
+                st.caption("Pas de valeurs manquantes.")
+
+        # -- Application : d'abord les doublons, puis les valeurs manquantes
+        if action_doublons.startswith("Supprimer"):
+            df = df.drop_duplicates(subset=sous_ensemble)
+
+        if action_manq == "Supprimer les lignes concernées" and cols_manq:
+            df = df.dropna(subset=cols_manq)
+        elif action_manq == "Remplacer les valeurs manquantes":
+            for c in cols_manq:
+                s = df[c]
+                if c in dates_brutes or pd.api.types.is_datetime64_any_dtype(s) or not s.isna().any():
+                    continue
+                if pd.api.types.is_numeric_dtype(s):
+                    val = s.mean() if methode_num == "Moyenne" else s.median() if methode_num == "Médiane" else 0
+                else:
+                    modes = s.mode()
+                    val = modes.iloc[0] if methode_txt == "Valeur la plus fréquente" and len(modes) else "Non renseigné"
+                df[c] = s.fillna(val)
+
+        df = df.reset_index(drop=True)
+        supprimees = lignes_avant - len(df)
+        if supprimees > 0 or action_manq.startswith("Remplacer"):
+            st.info(f"Données nettoyées : **{fmt(len(df))} lignes** conservées "
+                    f"({fmt(supprimees)} supprimée(s)). Toutes les analyses ci-dessous utilisent ces données.")
+            st.download_button("Télécharger les données nettoyées (CSV)",
+                               df.to_csv(index=False).encode("utf-8"), "donnees_nettoyees.csv", "text/csv")
+
+if df.empty:
+    st.error("Plus aucune ligne après le nettoyage. Changez les options de traitement ci-dessus.")
+    st.stop()
+
 cols_dates, cols_num, cols_cat = detecter_colonnes(df)
+
+# Colonne virtuelle de comptage : permet d'analyser même sans aucune colonne numérique
+COL_COMPTE = "lignes"
+while COL_COMPTE in df.columns:
+    COL_COMPTE += "_"
 
 # ----------------------------------------------------------------------------
 # Paramètres (pré-remplis automatiquement, modifiables)
@@ -204,15 +311,24 @@ with st.sidebar:
     col_date = st.selectbox("Colonne de date", options_date, index=idx_date)
     col_date = None if col_date == "(aucune)" else col_date
 
+    options_valeur = cols_num + [COL_COMPTE]
     if cols_num:
         defaut = choisir_montant(cols_num)
-        col_montant = st.selectbox("Colonne de valeur (ex. montant)", cols_num, index=cols_num.index(defaut))
     else:
-        col_montant = None
-        st.warning("Aucune colonne numérique détectée.")
+        defaut = COL_COMPTE
+        st.info("Aucune colonne numérique détectée : les analyses portent sur le nombre de lignes.")
+    col_montant = st.selectbox(
+        "Colonne de valeur (ex. montant)", options_valeur, index=options_valeur.index(defaut),
+        format_func=lambda c: "Nombre de lignes (comptage)" if c == COL_COMPTE else c)
+    mode_compte = col_montant == COL_COMPTE
 
-    nom_agregat = st.selectbox("Calcul", list(AGREGATS), index=0)
-    agregat = AGREGATS[nom_agregat]
+    if mode_compte:
+        nom_agregat, agregat = "Nombre", "sum"
+        df[COL_COMPTE] = 1
+        st.caption("Calcul : nombre de lignes.")
+    else:
+        nom_agregat = st.selectbox("Calcul", list(AGREGATS), index=0)
+        agregat = AGREGATS[nom_agregat]
 
     cats = st.multiselect("Colonnes de catégories", cols_cat, default=cols_cat[:4])
 
@@ -223,11 +339,6 @@ with st.sidebar:
     cle_saisie = st.text_input("Clé API DeepInfra", type="password",
                                help="Ou définissez DEEPINFRA_API_KEY dans un fichier .env.")
     modele_ia = st.text_input("Modèle", value=MODELE_PAR_DEFAUT)
-
-if col_montant is None:
-    st.error("Il faut au moins une colonne numérique pour générer les analyses.")
-    st.dataframe(df.head(100))
-    st.stop()
 
 d = df.copy()
 if col_date:
@@ -240,7 +351,7 @@ if col_date:
     d["_mois"] = d[col_date].dt.month
     d["_periode"] = d[col_date].dt.to_period("M").dt.to_timestamp()
 
-etiquette = f"{col_montant}" + (f" ({unite})" if unite else "")
+etiquette = "Nombre de lignes" if mode_compte else (f"{col_montant}" + (f" ({unite})" if unite else ""))
 suffixe = f" {unite}" if unite else ""
 
 
@@ -1015,7 +1126,6 @@ def explication_reseau(e) -> str:
         cause = "erreur réseau"
     return f"Impossible de contacter le service IA : {cause}. Détail technique : {nom} : {str(e)[:300]}"
 
-
 # ---- Rendu chiffré : phrases et tableaux avec les montants réels ------------------
 def _unite_txt() -> str:
     u = (unite or "").strip()
@@ -1415,7 +1525,6 @@ table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}.date
     return (modele_page.replace("__DATE__", datetime.now().strftime("%d/%m/%Y à %H:%M"))
             .replace("__CORPS__", corps).replace("__GRAPHS__", graphs))
 
-
 # ----------------------------------------------------------------------------
 # Visuels « Power BI » : catalogue + choix automatique selon les données
 # ----------------------------------------------------------------------------
@@ -1745,6 +1854,8 @@ def r_colonnes_100(dd, p):
 
 
 def r_nuage(dd, p):
+    if dd[p["col"]].nunique() < 2:
+        return 0, "Valeur constante (comptage de lignes) : non applicable.", {}
     if p["autres_num"] and p["n"] >= 10:
         o = p["autres_num"][0]
         coul = _cat(p, 2, 8)
@@ -1832,6 +1943,8 @@ def r_carte_remplie(dd, p):
 
 
 def r_influenceurs(dd, p):
+    if dd[p["col"]].nunique() < 2:
+        return 0, "Valeur constante (comptage de lignes) : non applicable.", {}
     nb = len(p["autres_num"]) + len(p["cats"]) + (1 if p["date"] else 0)
     if p["n"] >= 30 and nb >= 2:
         return 68, f"Repère les colonnes qui expliquent le mieux les variations de « {p['col']} ».", {}
@@ -2145,8 +2258,9 @@ def u_cartes_multi(dd, p, a, ct):
     col = p["col"]
     ct.metric(f"{nom_agregat} de {col}", fmt(dd[col].agg(p["agg"]), _dec(p)) + suffixe)
     ct.metric("Nombre de lignes", fmt(len(dd)))
-    ct.metric("Moyenne par ligne", fmt(dd[col].mean(), 2) + suffixe)
-    ct.metric("Maximum", fmt(dd[col].max(), 2 if dd[col].max() % 1 else 0) + suffixe)
+    if col != COL_COMPTE:
+        ct.metric("Moyenne par ligne", fmt(dd[col].mean(), 2) + suffixe)
+        ct.metric("Maximum", fmt(dd[col].max(), 2 if dd[col].max() % 1 else 0) + suffixe)
 
 
 def u_trophee(dd, p, a, ct):
@@ -2293,7 +2407,6 @@ def figures_de(choix, dd, p):
                 continue
     return figs
 
-
 # ----------------------------------------------------------------------------
 # Onglets d'analyse
 # ----------------------------------------------------------------------------
@@ -2308,13 +2421,16 @@ with t_resume:
     total = d[col_montant].agg(agregat)
     c1.metric(f"{nom_agregat} de {col_montant}", fmt(total, 2 if agregat == "mean" else 0) + suffixe)
     c2.metric("Nombre de lignes", fmt(len(d)))
-    c3.metric("Moyenne par ligne", fmt(d[col_montant].mean(), 2) + suffixe)
+    if mode_compte:
+        c3.metric("Colonnes", len(df.columns) - 1)
+    else:
+        c3.metric("Moyenne par ligne", fmt(d[col_montant].mean(), 2) + suffixe)
     if croissance is not None:
         c4.metric(f"{annee_cour} vs {annee_prec}", f"{croissance:+.1f} %")
     elif col_date:
         c4.metric("Période", f"{d[col_date].min():%m/%Y} → {d[col_date].max():%m/%Y}")
     else:
-        c4.metric("Colonnes", len(df.columns))
+        c4.metric("Colonnes", len(df.columns) - (1 if mode_compte else 0))
 
     if col_date:
         st.subheader("Comparaisons clés")
@@ -2376,7 +2492,7 @@ with t_resume:
 
     st.subheader("Synthèse automatique")
     lignes = [
-        f"Le jeu de données contient **{fmt(len(df))} lignes** et **{len(df.columns)} colonnes**.",
+        f"Le jeu de données contient **{fmt(len(df))} lignes** et **{len(df.columns) - (1 if mode_compte else 0)} colonnes**.",
         f"{nom_agregat} de **{col_montant}** : **{fmt(total, 2 if agregat == 'mean' else 0)}{suffixe}**.",
     ]
     if col_date:
@@ -2398,7 +2514,7 @@ with t_resume:
             texte = f"Par **{c}**, le premier est **{top.index[0]}** ({fmt(top.iloc[0])}{suffixe}"
             texte += f", soit {part:.1f} % du total)." if part is not None else ")."
             lignes.append(texte)
-    manquants = df.isna().mean().mul(100)
+    manquants = df.drop(columns=COL_COMPTE, errors="ignore").isna().mean().mul(100)
     if (manquants > 0).any():
         pires = manquants[manquants > 0].sort_values(ascending=False).head(3)
         lignes.append("Valeurs manquantes : " + ", ".join(f"**{k}** ({v:.1f} %)" for k, v in pires.items()) + ".")
@@ -2409,6 +2525,8 @@ with t_resume:
     st.subheader("Statistiques descriptives")
     if cols_num:
         st.dataframe(df[cols_num].describe().T.round(2))
+    else:
+        st.caption("Aucune colonne numérique : les analyses portent sur le nombre de lignes.")
 
 # ---- Évolution -------------------------------------------------------------
 with t_evol:
@@ -2494,9 +2612,12 @@ with t_cat:
 
 # ---- Distribution ----------------------------------------------------------
 with t_distrib:
-    st.plotly_chart(px.histogram(d, x=col_montant, nbins=40, title=f"Distribution de {col_montant}"))
-    if cats:
-        st.plotly_chart(px.box(d, x=cats[0], y=col_montant, title=f"{col_montant} selon {cats[0]}"))
+    if mode_compte:
+        st.info("Mode comptage : la répartition des lignes se lit dans l'onglet « Par catégorie ».")
+    else:
+        st.plotly_chart(px.histogram(d, x=col_montant, nbins=40, title=f"Distribution de {col_montant}"))
+        if cats:
+            st.plotly_chart(px.box(d, x=cats[0], y=col_montant, title=f"{col_montant} selon {cats[0]}"))
     if len(cols_num) >= 2:
         corr = d[cols_num].corr().round(2)
         st.plotly_chart(px.imshow(corr, text_auto=True, color_continuous_scale="RdBu_r", zmin=-1, zmax=1,
@@ -2719,7 +2840,7 @@ with t_dash:
 
 # ---- Données ---------------------------------------------------------------
 with t_data:
-    st.dataframe(df.head(1000))
+    st.dataframe(df.drop(columns=COL_COMPTE, errors="ignore").head(1000))
     st.caption(f"Aperçu des 1000 premières lignes sur {fmt(len(df))}.")
     if col_date:
         export = agg_serie(d, "_periode").rename(columns={"_periode": "Mois"})
