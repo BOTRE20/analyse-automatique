@@ -16,6 +16,7 @@ import requests
 import streamlit as st
 from streamlit.delta_generator import DeltaGenerator
 
+
 try:  # lit le fichier .env (DEEPINFRA_API_KEY=...) s'il existe
     from dotenv import load_dotenv
     load_dotenv()
