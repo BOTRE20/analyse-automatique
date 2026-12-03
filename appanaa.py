@@ -30,7 +30,7 @@ MODELE_PAR_DEFAUT = "meta-llama/Llama-3.3-70B-Instruct"
 # ou la barre latérale de l'application.
 CLE_DEEPINFRA_INTEGREE = "r5rwJtFTQNiIc4iF9pqcPy8CwYKJriKF"
 
-st.set_page_config(page_title="Analyse automatique des données", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Analyse automatique des données", page_icon=" ", layout="wide")
 
 # ----------------------------------------------------------------------------
 # Enregistrement des graphiques affichés (c'est ce que l'agent IA va "lire")
@@ -335,7 +335,7 @@ with st.sidebar:
     unite = st.text_input("Unité (facultatif)", value="")
 
     st.divider()
-    st.subheader("🤖 Agent IA")
+    st.subheader(" Agent IA")
     cle_saisie = st.text_input("Clé API DeepInfra", type="password",
                                help="Ou définissez DEEPINFRA_API_KEY dans un fichier .env.")
     modele_ia = st.text_input("Modèle", value=MODELE_PAR_DEFAUT)
@@ -1417,11 +1417,11 @@ def agent_rapport(cle, modele, consigne, graphiques, suivi=None, exhaustif=True)
 
     def outil(nom, args):
         if nom == "lister_graphiques":
-            log("📋 L'agent consulte la liste des graphiques")
+            log(" L'agent consulte la liste des graphiques")
             return json.dumps([{"id": i, "titre": t, "type": f.data[0].type if f.data else "vide"}
                                for i, (t, f) in cat.items()], ensure_ascii=False)
         if nom == "calculer":
-            log(f"🧮 Calcul : {args.get('operation')} {args.get('valeurs')}")
+            log(f" Calcul : {args.get('operation')} {args.get('valeurs')}")
             r_ = calculer_outil(args.get("operation"), args.get("valeurs") or [])
             notes_cmp.append(f"calcul {args.get('operation')} {args.get('valeurs')} -> {r_}")
             return r_
@@ -1437,7 +1437,7 @@ def agent_rapport(cle, modele, consigne, graphiques, suivi=None, exhaustif=True)
             return notes_lire[i]
         if nom == "analyser_graphique":
             analyses.add(i)
-            log(f"📊 Analyse comparative du graphique {i} : {t}")
+            log(f" Analyse comparative du graphique {i} : {t}")
             txt, dct = analyser_figure(f, t, avec_dict=True)
             corps = re.sub(r'^\{"titre": "(?:[^"\\]|\\.)*", ', "", txt)
             if corps in deja_vu and len(corps) > 400:
@@ -1450,7 +1450,7 @@ def agent_rapport(cle, modele, consigne, graphiques, suivi=None, exhaustif=True)
             notes_an[i] = txt
             return txt
         if nom == "comparer":
-            log(f"⚖️ Comparaison dans le graphique {i} : {args.get('a')} vs {args.get('b')}")
+            log(f" Comparaison dans le graphique {i} : {args.get('a')} vs {args.get('b')}")
             r_ = comparer_figure(f, t, str(args.get("a", "")), str(args.get("b", "")))
             notes_cmp.append(r_)
             return r_
@@ -1486,7 +1486,7 @@ def agent_rapport(cle, modele, consigne, graphiques, suivi=None, exhaustif=True)
                              f"Il te reste à appeler lire_graphique ET analyser_graphique pour les graphiques {manquants}. "
                              "Fais-le avant le rapport final."})
             continue
-        log("✍️ Rédaction du rapport")
+        log("Rédaction du rapport")
         if not (notes_lire or notes_an):
             return msg.get("content") or "", journal
         u = _unite_txt()
@@ -2631,12 +2631,12 @@ with t_dash:
 
     # Segments (filtres)
     dd = d.copy()
-    with st.expander("🎚️ Segments (filtres)"):
+    with st.expander(" Segments (filtres)"):
         if col_date:
             # le curseur de Streamlit n'accepte que les dates entre 1684 et 2255 : on ignore les dates aberrantes
             ok = d[col_date].between(pd.Timestamp("1700-01-01"), pd.Timestamp("2250-12-31"))
             if (~ok).any():
-                st.caption(f"⚠️ {fmt((~ok).sum())} ligne(s) ont une date aberrante (avant 1700 ou après 2250) : "
+                st.caption(f" {fmt((~ok).sum())} ligne(s) ont une date aberrante (avant 1700 ou après 2250) : "
                            "elles ne sont pas prises en compte par le curseur de période.")
             if ok.any():
                 dmin, dmax = d.loc[ok, col_date].min().date(), d.loc[ok, col_date].max().date()
@@ -2710,11 +2710,11 @@ with t_dash:
 
         if filtre:
             b1, b2 = st.columns([5, 1])
-            b1.info(f"🔎 Filtre actif depuis **{noms[actif]}** : {libelle_filtre(filtre)} "
+            b1.info(f" Filtre actif depuis **{noms[actif]}** : {libelle_filtre(filtre)} "
                     f"({fmt(len(dd_f))} lignes sur {fmt(len(dd))})")
             b2.button("Réinitialiser", on_click=_reinit, key="pbi_reinit")
         else:
-            st.caption("💡 Cliquez sur une barre, un point, une carte… pour filtrer tous les autres visuels "
+            st.caption(" Cliquez sur une barre, un point, une carte… pour filtrer tous les autres visuels "
                        "(Maj + clic pour en choisir plusieurs). Secteurs, anneau, treemap, décomposition et "
                        "matrice : utilisez le sélecteur sous le graphique.")
 
@@ -2764,7 +2764,7 @@ with t_dash:
         graphes = [e for e in plan if e["genre"] == "graphique" and e["mode"] == "fig"]
         for i in range(0, len(graphes), 2):
             for ct, e in zip(st.columns(2), graphes[i:i + 2]):
-                ct.markdown(f"**{e['nom']}**" + (" 🔎" if e["id"] == actif else ""))
+                ct.markdown(f"**{e['nom']}**" + (" " if e["id"] == actif else ""))
                 ct.caption(e["raison"])
                 afficher_fig(e, ct, 400)
 
@@ -2786,7 +2786,7 @@ with t_dash:
         st.markdown("\n".join(f"- {l}" for l in phrases_recit))
 
         # 5) Questions et réponses (l'agent lit les graphiques affichés jusqu'ici)
-        with st.expander("💬 Questions et réponses (agent IA)"):
+        with st.expander(" agent IA"):
             question = st.text_input("Posez une question sur vos données", key="qr_question",
                                      placeholder="Ex. : quelle agence progresse le plus ? pourquoi mars est-il bas ?")
             if st.button("Poser la question", key="qr_bouton") and question.strip():
@@ -2812,7 +2812,7 @@ with t_dash:
                 st.markdown(st.session_state["qr_reponse"])
 
         # 6) Rapport paginé (export)
-        with st.expander("📄 Rapport paginé (export HTML)"):
+        with st.expander(" rapports"):
             if st.button("Préparer le rapport", key="pbi_export"):
                 st.session_state["pbi_html"] = html_rapport(
                     "## Synthèse\n\n" + "\n".join(f"- {l}" for l in phrases_recit), figures_de(plan, dd_f, prof))
@@ -2821,20 +2821,20 @@ with t_dash:
                                    "tableau_de_bord.html", "text/html")
 
         # 7) Catalogue : pourquoi chaque visuel est (ou n'est pas) utilisé
-        with st.expander("📚 Catalogue des visuels Power BI : choisis ou non, et pourquoi"):
+        with st.expander(" Catalogue des visuels Power BI : choisis ou non, et pourquoi"):
             ids_plan = {e["id"] for e in plan}
             lignes = []
             for e in ev:
                 if e["genre"] == "element":
-                    statut = "✅ Toujours actif"
+                    statut = " Toujours actif"
                 elif e["genre"] == "externe":
-                    statut = "⛔ Non repris"
+                    statut = " Non repris"
                 elif e["id"] in ids_plan:
-                    statut = "✅ Utilisé"
+                    statut = " Utilisé"
                 elif e["score"] > 0:
-                    statut = "➕ Possible (à ajouter)"
+                    statut = " Possible (à ajouter)"
                 else:
-                    statut = "⛔ Non adapté"
+                    statut = " Non adapté"
                 lignes.append({"Visuel Power BI": e["nom"], "Statut": statut, "Pourquoi": e["raison"]})
             st.dataframe(pd.DataFrame(lignes), hide_index=True)
 
